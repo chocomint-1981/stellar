@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#040816">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="星空シミュレータ">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/apple-touch-icon.png">
+  <title>星空シミュレータ | Stellar</title>
+  <link rel="stylesheet" href="./src/styles/main.css?v=ar15">
+</head>
+<body>
+  <div id="app">
+    <video id="ar-video" class="ar-video hidden" autoplay playsinline muted></video>
+    <canvas id="sky-canvas" aria-label="インタラクティブ星空ビュー"></canvas>
+
+    <!-- 上部HUDバー -->
+    <header id="top-hud" class="glass-bar">
+      <div class="hud-left">
+        <div class="hud-brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span class="brand-title">星空シミュレータ</span>
+        </div>
+        <span class="hud-divider" aria-hidden="true"></span>
+        <div class="hud-meta">
+          <span id="hud-datetime" class="hud-datetime">--/--/-- --:--</span>
+          <span id="hud-location" class="hud-location">東京</span>
+          <span id="hud-sky-phase" class="hud-phase-badge">夜</span>
+          <span id="hud-moon-age" class="hud-phase-badge hud-moon-badge">月齢 --</span>
+        </div>
+      </div>
+      <div class="hud-right">
+        <span id="hud-camera" class="hud-camera">南 180° / 高度 35° / 視野 78°</span>
+        <button id="hud-search-btn" type="button" class="icon-btn icon-btn-compact" title="天体を検索して探す（/キー）" aria-label="天体検索">🔍</button>
+        <button id="hud-sound-btn" type="button" class="icon-btn icon-btn-compact" aria-pressed="false" title="ガラス音・月の光BGMのON/OFF">🔇</button>
+        <button id="toggle-panel-btn" type="button" class="icon-btn" aria-expanded="true" aria-controls="control-panel" title="操作パネルの開閉">
+          <span class="btn-icon" aria-hidden="true">☰</span>
+          <span class="btn-label">操作</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 天体検索オーバーレイ -->
+    <div id="search-overlay" class="glass-panel search-overlay hidden" role="dialog" aria-label="天体検索">
+      <div class="search-header">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input id="search-input" type="search" placeholder="星・星座・惑星・星雲を検索（例：土星 / オリオン）" autocomplete="off">
+        <button id="close-search-btn" type="button" class="close-btn" aria-label="検索を閉じる">×</button>
+      </div>
+      <div id="search-chips" class="search-chips"></div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+
+    <!-- 惑星上からの観測バナー -->
+    <div id="off-earth-banner" class="glass-panel off-earth-banner hidden" role="status">
+      <span id="off-earth-label">🚀 火星から観測中</span>
+      <button id="btn-return-earth" type="button" class="nav-guide-btn">🌍 地球へ戻る</button>
+    </div>
+
+    <!-- 夜空ナビ（スターファインダー）案内ピル -->
+    <div id="nav-guide-pill" class="glass-panel nav-guide-pill hidden" role="status" aria-live="polite">
+      <span id="nav-guide-text" class="nav-guide-text"></span>
+      <button id="nav-guide-detail" type="button" class="nav-guide-btn">詳細</button>
+      <button id="nav-guide-stop" type="button" class="nav-guide-close" title="案内を終了" aria-label="案内を終了">×</button>
+    </div>
+
+    <!-- 下部フローティングドック -->
+    <div id="canvas-quick-controls" class="quick-dock">
+      <div class="dock-group dock-modes glass-panel" role="group" aria-label="主要モード">
+        <button id="quick-gyro" type="button" class="dock-btn dock-btn-gyro" aria-pressed="false" title="端末の傾きに合わせて星空を追従">🧭 ジャイロ</button>
+        <button id="quick-ar" type="button" class="dock-btn dock-btn-ar" aria-pressed="false" title="背面カメラで実際の夜空に重ねて表示">📷 AR</button>
+        <button id="quick-highlight" type="button" class="dock-btn dock-btn-accent" title="この日の見どころと星空カード保存">✨ 見どころ・保存</button>
+      </div>
+      <div class="dock-group dock-nav glass-panel" role="group" aria-label="視点と時刻">
+        <button id="quick-zoom-in" type="button" class="dock-btn dock-btn-icon" title="ズームイン">＋</button>
+        <button id="quick-zoom-out" type="button" class="dock-btn dock-btn-icon" title="ズームアウト">－</button>
+        <span class="dock-sep" aria-hidden="true"></span>
+        <button id="quick-reset-view" type="button" class="dock-btn" title="南の空へ視点を戻す">南の空</button>
+        <button id="quick-now" type="button" class="dock-btn" title="現在時刻へ移動">現在</button>
+        <button id="quick-tonight" type="button" class="dock-btn" title="今夜21時へ移動">今夜21時</button>
+      </div>
+    </div>
+
+    <!-- ARモード用コンパクト操作バー -->
+    <div id="ar-hud-bar" class="glass-panel ar-hud-bar hidden" aria-label="ARモード調整">
+      <div class="ar-sliders">
+        <label class="ar-slider-row">
+          <span>方位微調整</span>
+          <input id="ar-az-offset" type="range" min="-45" max="45" step="1" value="0">
+          <span id="ar-az-offset-val" class="slider-val">0°</span>
+        </label>
+        <label class="ar-slider-row">
+          <span>カメラ透過</span>
+          <input id="ar-video-opacity" type="range" min="20" max="100" step="1" value="85">
+          <span id="ar-video-opacity-val" class="slider-val">85%</span>
+        </label>
+      </div>
+      <div class="ar-actions">
+        <button id="ar-gyro-btn" type="button" class="sub-btn" aria-pressed="false">🧭 ジャイロ</button>
+        <button id="ar-az-reset" type="button" class="sub-btn">0°リセット</button>
+        <button id="ar-gps-btn" type="button" class="sub-btn">現在地</button>
+        <button id="ar-exit-btn" type="button" class="action-btn action-btn-ar-exit">✕ AR終了</button>
+      </div>
+    </div>
+
+    <!-- 天体詳細カード -->
+    <aside id="info-card" class="glass-panel info-card hidden" aria-live="polite"></aside>
+
+    <!-- 折りたたみ式操作パネル -->
+    <aside id="control-panel" class="glass-panel control-panel" aria-label="操作パネル">
+      <div class="panel-handle" aria-hidden="true"></div>
+      <div class="panel-header">
+        <h2 class="panel-title">操作パネル</h2>
+        <button id="close-panel-btn" type="button" class="close-btn" title="パネルを閉じる" aria-label="パネルを閉じる">×</button>
+      </div>
+
+      <nav class="panel-tabs" role="tablist" aria-label="設定カテゴリ">
+        <button type="button" class="panel-tab active" role="tab" aria-selected="true" data-tab="time">🕒 日時</button>
+        <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="env">✨ 演出</button>
+        <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="loc">📍 場所</button>
+        <button type="button" class="panel-tab" role="tab" aria-selected="false" data-tab="view">👁 表示</button>
+      </nav>
+
+      <div class="panel-scroll">
+        <!-- タブ: 日時・時間・イベント -->
+        <div class="panel-tab-pane" data-pane="time">
+          <section class="panel-section">
+            <h3 class="section-title">日時・プリセット</h3>
+            <div class="datetime-grid">
+              <label class="field">
+                <span>年</span>
+                <input id="input-year" type="number" min="-5000" max="15000" step="1">
+              </label>
+              <label class="field">
+                <span>月</span>
+                <input id="input-month" type="number" min="1" max="12" step="1">
+              </label>
+              <label class="field">
+                <span>日</span>
+                <input id="input-day" type="number" min="1" max="31" step="1">
+              </label>
+              <label class="field field-wide">
+                <span>時刻</span>
+                <input id="input-time" type="time" step="60">
+              </label>
+            </div>
+            <div class="btn-row">
+              <button id="btn-apply-datetime" type="button" class="action-btn">日時を適用</button>
+              <button id="btn-now" type="button" class="sub-btn">現在</button>
+              <button id="btn-tonight" type="button" class="sub-btn">今夜21時</button>
+            </div>
+
+            <div class="preset-box">
+              <div class="preset-add-row">
+                <input id="preset-label-input" type="text" maxlength="32" placeholder="例：自分の誕生日">
+                <button id="btn-save-preset" type="button" class="sub-btn">保存</button>
+              </div>
+              <ul id="preset-list" class="preset-list"></ul>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3 class="section-title">時間コントロール</h3>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="slider-time">時刻</label>
+                <span id="slider-time-val" class="slider-val">21:00</span>
+              </div>
+              <input id="slider-time" type="range" min="0" max="1439" step="1">
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="slider-day">日付</label>
+                <span id="slider-day-val" class="slider-val">1月1日</span>
+              </div>
+              <input id="slider-day" type="range" min="1" max="365" step="1">
+            </div>
+
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="slider-year">年</label>
+                <span id="slider-year-val" class="slider-val">2026年</span>
+              </div>
+              <input id="slider-year" type="range" min="1900" max="2100" step="1">
+            </div>
+
+            <div class="playback-bar">
+              <button id="btn-rev" type="button" class="playback-btn" title="逆再生">◀◀</button>
+              <button id="btn-play-pause" type="button" class="playback-btn playback-main" title="再生 / 一時停止">▶ 再生</button>
+              <button id="btn-fwd" type="button" class="playback-btn" title="正再生">▶▶</button>
+            </div>
+            <label class="field field-inline">
+              <span>再生速度</span>
+              <select id="select-speed">
+                <option value="realtime">リアルタイム（1秒＝1秒）</option>
+                <option value="sec10">1秒＝10秒</option>
+                <option value="min1">1秒＝1分</option>
+                <option value="min10">1秒＝10分</option>
+                <option value="hour" selected>1秒＝1時間</option>
+                <option value="day">1秒＝1日</option>
+                <option value="month">1秒＝30日</option>
+                <option value="year">1秒＝1年</option>
+                <option value="century1">1秒＝100年（歳差）</option>
+                <option value="century5">1秒＝500年（歳差）</option>
+              </select>
+            </label>
+          </section>
+
+          <section class="panel-section">
+            <h3 class="section-title">注目イベント・ジャンプ</h3>
+            <div class="event-grid">
+              <button id="btn-jump-full-moon" type="button" class="sub-btn">次の満月</button>
+              <button id="btn-jump-new-moon" type="button" class="sub-btn">次の新月</button>
+              <button id="btn-jump-quadrantids" type="button" class="sub-btn">しぶんぎ座流星群</button>
+              <button id="btn-jump-perseids" type="button" class="sub-btn">ペルセウス座流星群</button>
+              <button id="btn-jump-orionids" type="button" class="sub-btn">オリオン座流星群</button>
+              <button id="btn-jump-geminids" type="button" class="sub-btn">ふたご座流星群</button>
+              <button id="btn-jump-thuban" type="button" class="sub-btn">BC2700 北極星トゥバン</button>
+              <button id="btn-jump-vega" type="button" class="sub-btn">AD14000 北極星ベガ</button>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3 class="section-title">歴史＆未来の天文名シーン</h3>
+            <div class="scene-grid">
+              <button id="btn-scene-eclipse2035" type="button" class="scene-btn">
+                <span class="scene-title">☀ 日本の皆既日食</span>
+                <span class="scene-sub">2035/9/2 · 金沢・北陸</span>
+              </button>
+              <button id="btn-scene-conj2020" type="button" class="scene-btn">
+                <span class="scene-title">🪐 木星・土星 超大接近</span>
+                <span class="scene-sub">2020/12/21 · 東京</span>
+              </button>
+              <button id="btn-scene-parade2040" type="button" class="scene-btn">
+                <span class="scene-title">✨ 5大惑星＋三日月</span>
+                <span class="scene-sub">2040/9/8 · 東京の夕空</span>
+              </button>
+              <button id="btn-scene-galileo1610" type="button" class="scene-btn">
+                <span class="scene-title">🔭 ガリレオ衛星発見</span>
+                <span class="scene-sub">1610/1/7 · パドヴァ</span>
+              </button>
+              <button id="btn-scene-sn1054" type="button" class="scene-btn">
+                <span class="scene-title">💥 かに星雲 超新星</span>
+                <span class="scene-sub">1054/7/4 · 京都</span>
+              </button>
+              <button id="btn-scene-apollo1969" type="button" class="scene-btn">
+                <span class="scene-title">🌙 アポロ11号 第一歩</span>
+                <span class="scene-sub">1969/7/20 · ヒューストン</span>
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <!-- タブ: 演出・環境・ツール -->
+        <div class="panel-tab-pane hidden" data-pane="env">
+          <section class="panel-section">
+            <h3 class="section-title">ビジュアル・環境</h3>
+            <label class="field field-block" style="margin-bottom: 10px;">
+              <span>ビジュアルテーマ</span>
+              <select id="select-theme">
+                <option value="liquidGlass">リキッドグラス（標準）</option>
+                <option value="airglow">シネマティック・エアグロー</option>
+                <option value="mirrorLake">ミラーレイク・フロスト</option>
+              </select>
+            </label>
+            <div class="slider-group">
+              <div class="slider-header">
+                <label for="slider-light-pollution">光害レベル</label>
+                <span id="slider-light-pollution-val" class="slider-val">郊外 (25)</span>
+              </div>
+              <input id="slider-light-pollution" type="range" min="0" max="100" step="1" value="25">
+            </div>
+            <div class="toggle-list toggle-list-single">
+              <label class="toggle-item">
+                <span>UIを自動で隠す（没入）</span>
+                <input id="toggle-auto-hide" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>ナイトビジョン（赤色）モード</span>
+                <input id="toggle-night-vision" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>ガラス音・月の光BGM</span>
+                <input id="toggle-sound" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>星空オルゴール（星を奏でる）</span>
+                <input id="toggle-music-box" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>星の軌跡（スタートレイル）</span>
+                <input id="toggle-star-trails" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+            <div id="trail-controls-box" class="trail-controls-box hidden">
+              <div class="slider-group" style="margin-bottom: 8px;">
+                <div class="slider-header">
+                  <label for="slider-trail-hours">露光時間（軌跡の長さ）</label>
+                  <span id="slider-trail-hours-val" class="slider-val">3.0時間</span>
+                </div>
+                <input id="slider-trail-hours" type="range" min="0.5" max="8" step="0.5" value="3">
+              </div>
+              <button id="btn-save-trails" type="button" class="sub-btn" style="width: 100%;">📷 現在の星空・軌跡をPNG保存</button>
+            </div>
+            <div class="slider-group" style="margin-top: 10px; margin-bottom: 0;">
+              <div class="slider-header">
+                <label for="slider-sound-volume">サウンド音量</label>
+                <span id="slider-sound-volume-val" class="slider-val">45%</span>
+              </div>
+              <input id="slider-sound-volume" type="range" min="0" max="100" step="1" value="45">
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3 class="section-title">センサー・ツール</h3>
+            <div class="btn-row">
+              <button id="btn-gyro" type="button" class="sub-btn" aria-pressed="false" style="flex: 1;">🧭 ジャイロ連動: OFF</button>
+              <button id="btn-ar-mode" type="button" class="sub-btn" aria-pressed="false" style="flex: 1;">📷 ARモード</button>
+            </div>
+            <div class="btn-row" style="margin-top: 8px;">
+              <button id="btn-open-orrery" type="button" class="action-btn">🪐 太陽系 俯瞰マップ（オーラリー）</button>
+            </div>
+            <div class="btn-row" style="margin-top: 6px;">
+              <button id="btn-open-con3d" type="button" class="action-btn">🧊 星座 3D奥行きワープ</button>
+            </div>
+            <div class="btn-row" style="margin-top: 6px;">
+              <button id="btn-open-highlight" type="button" class="action-btn action-btn-gold">✨ この日の見どころ・星空カード保存</button>
+            </div>
+          </section>
+        </div>
+
+        <!-- タブ: 観測地 -->
+        <div class="panel-tab-pane hidden" data-pane="loc">
+          <section class="panel-section">
+            <h3 class="section-title">観測地</h3>
+            <label class="field field-block">
+              <span>都市プリセット</span>
+              <select id="select-city"></select>
+            </label>
+            <div class="latlon-grid">
+              <label class="field">
+                <span>緯度 (°)</span>
+                <input id="input-lat" type="number" min="-90" max="90" step="0.01">
+              </label>
+              <label class="field">
+                <span>経度 (°)</span>
+                <input id="input-lon" type="number" min="-180" max="180" step="0.01">
+              </label>
+            </div>
+            <div class="btn-row">
+              <button id="btn-apply-latlon" type="button" class="sub-btn">座標を適用</button>
+              <button id="btn-gps" type="button" class="sub-btn">現在地 (GPS)</button>
+            </div>
+            <p class="field-hint" id="location-tz-hint">タイムゾーン: UTC+09:00</p>
+          </section>
+        </div>
+
+        <!-- タブ: 表示設定 -->
+        <div class="panel-tab-pane hidden" data-pane="view">
+          <section class="panel-section">
+            <h3 class="section-title">天体・星座</h3>
+            <div class="toggle-list">
+              <label class="toggle-item">
+                <span>星座線</span>
+                <input id="toggle-constellation-lines" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>星座名</span>
+                <input id="toggle-constellation-names" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>恒星名</span>
+                <input id="toggle-star-names" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>太陽・月・惑星</span>
+                <input id="toggle-planets" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>天の川</span>
+                <input id="toggle-milky-way" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>星雲（M42等）</span>
+                <input id="toggle-nebulae" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>星雲名</span>
+                <input id="toggle-nebula-names" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+          </section>
+
+          <section class="panel-section">
+            <h3 class="section-title">ガイド・演出</h3>
+            <div class="toggle-list">
+              <label class="toggle-item">
+                <span>方位・地平線</span>
+                <input id="toggle-horizon" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>赤道グリッド</span>
+                <input id="toggle-eq-grid" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>黄道グリッド</span>
+                <input id="toggle-ecl-grid" type="checkbox">
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>流れ星演出</span>
+                <input id="toggle-shooting-stars" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+              <label class="toggle-item">
+                <span>歳差運動補正</span>
+                <input id="toggle-precession" type="checkbox" checked>
+                <span class="toggle-track" aria-hidden="true"></span>
+              </label>
+            </div>
+            <p class="field-hint">ヒント：ドラッグ／スワイプで視点移動、ホイール／ピンチでズーム、星や星座をクリックで詳細表示。</p>
+          </section>
+        </div>
+      </div>
+    </aside>
+
+    <!-- バースデー・ハイライト & 星空カード保存モーダル -->
+    <div id="highlight-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="highlight-modal-title">
+      <div class="glass-panel modal-card">
+        <div class="panel-header">
+          <h2 id="highlight-modal-title" class="panel-title">この日の星空ハイライト</h2>
+          <button id="close-highlight-btn" type="button" class="close-btn" aria-label="閉じる">×</button>
+        </div>
+        <div id="highlight-modal-body" class="modal-body"></div>
+        <div class="modal-footer">
+          <label class="field field-block">
+            <span>星空カードのメッセージ（任意）</span>
+            <input id="card-message-input" type="text" maxlength="26" placeholder="例：Happy Birthday! / あの日の夜空">
+          </label>
+          <div class="card-options-grid" aria-label="カードに含める表示項目">
+            <label class="card-opt-item">
+              <input id="card-opt-lines" type="checkbox" checked>
+              <span>星座線</span>
+            </label>
+            <label class="card-opt-item">
+              <input id="card-opt-con-names" type="checkbox" checked>
+              <span>星座名</span>
+            </label>
+            <label class="card-opt-item">
+              <input id="card-opt-star-names" type="checkbox" checked>
+              <span>恒星名</span>
+            </label>
+            <label class="card-opt-item">
+              <input id="card-opt-solar" type="checkbox" checked>
+              <span>月・惑星</span>
+            </label>
+          </div>
+          <button id="btn-export-card" type="button" class="action-btn action-btn-gold">丸型星空カード（PNG）を保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 太陽系 俯瞰マップ（惑星オーラリー）モーダル -->
+    <div id="orrery-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="orrery-modal-title">
+      <div class="glass-panel modal-card orrery-card">
+        <div class="panel-header">
+          <div>
+            <h2 id="orrery-modal-title" class="panel-title">🪐 太陽系 俯瞰マップ（オーラリー）</h2>
+            <span id="orrery-date" class="orrery-date">--/--/-- --:--</span>
+          </div>
+          <button id="close-orrery-btn" type="button" class="close-btn" aria-label="閉じる">×</button>
+        </div>
+        <div class="orrery-toolbar">
+          <div class="orrery-dim-bar" role="group" aria-label="表示次元切替">
+            <button type="button" class="orrery-dim-btn active" data-orrery-dim="2d">2D 俯瞰</button>
+            <button type="button" class="orrery-dim-btn" data-orrery-dim="3d">3D 立体</button>
+          </div>
+          <div class="orrery-scale-bar">
+            <button type="button" class="orrery-scale-btn active" data-orrery-scale="compressed">見やすい圧縮</button>
+            <button type="button" class="orrery-scale-btn" data-orrery-scale="inner">内惑星ズーム</button>
+            <button type="button" class="orrery-scale-btn" data-orrery-scale="true">外太陽系・実寸</button>
+          </div>
+        </div>
+        <div class="orrery-canvas-wrap">
+          <canvas id="orrery-canvas" aria-label="太陽系軌道俯瞰図"></canvas>
+          <div class="orrery-zoom-controls" aria-label="オーラリー拡大縮小">
+            <button id="orrery-zoom-in" type="button" class="orrery-zoom-btn" title="拡大">＋</button>
+            <button id="orrery-zoom-reset" type="button" class="orrery-zoom-btn orrery-zoom-val" title="倍率・位置をリセット">1.0×</button>
+            <button id="orrery-zoom-out" type="button" class="orrery-zoom-btn" title="縮小">－</button>
+          </div>
+        </div>
+        <div id="orrery-info" class="orrery-info-strip">惑星・探査機をタップすると距離・詳細を表示します</div>
+        <div class="orrery-action-row">
+          <button id="orrery-follow-btn" type="button" class="sub-btn" style="flex:1;">🎯 追従ロック: OFF</button>
+          <button id="orrery-visit-btn" type="button" class="action-btn action-btn-gold" style="flex:1;">🌍 地球の空を見る</button>
+        </div>
+        <div class="modal-footer">
+          <div class="orrery-playback-row">
+            <button id="orrery-rev" type="button" class="playback-btn" title="逆再生">◀◀</button>
+            <button id="orrery-play" type="button" class="playback-btn playback-main">▶ 再生</button>
+            <button id="orrery-fwd" type="button" class="playback-btn" title="正再生">▶▶</button>
+            <select id="orrery-speed" aria-label="オーラリー再生速度">
+              <option value="realtime">リアルタイム（1秒＝1秒）</option>
+              <option value="sec10">1秒＝10秒</option>
+              <option value="min1">1秒＝1分</option>
+              <option value="min10">1秒＝10分</option>
+              <option value="hour">1秒＝1時間</option>
+              <option value="day">1秒＝1日</option>
+              <option value="month" selected>1秒＝30日</option>
+              <option value="year">1秒＝1年</option>
+              <option value="century1">1秒＝100年（歳差）</option>
+              <option value="century5">1秒＝500年（歳差）</option>
+            </select>
+          </div>
+          <div class="btn-row">
+            <button id="orrery-now" type="button" class="sub-btn" style="flex:1;">現在</button>
+            <button id="orrery-conj2020" type="button" class="sub-btn" style="flex:1;">2020 接近</button>
+            <button id="orrery-parade2040" type="button" class="sub-btn" style="flex:1;">2040 集合</button>
+            <button id="orrery-halley2061" type="button" class="sub-btn" style="flex:1;">☄ 2061</button>
+            <button id="orrery-iss" type="button" class="sub-btn" style="flex:1;">🛰 ISS</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 星座 3D奥行きワープ モーダル -->
+    <div id="con3d-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="con3d-modal-title">
+      <div class="glass-panel modal-card orrery-card">
+        <div class="panel-header">
+          <div>
+            <h2 id="con3d-modal-title" class="panel-title">🧊 星座 3D奥行きワープ</h2>
+            <span class="orrery-date">地球からの平面の星座を、本当の光年距離で立体表示</span>
+          </div>
+          <button id="close-con3d-btn" type="button" class="close-btn" aria-label="閉じる">×</button>
+        </div>
+        <div class="con3d-toolbar">
+          <select id="con3d-select" aria-label="星座を選択"></select>
+          <div class="con3d-chips" role="group" aria-label="おすすめの星座">
+            <button type="button" class="con3d-chip" data-con3d-id="Ori">オリオン座</button>
+            <button type="button" class="con3d-chip" data-con3d-id="UMa">おおぐま座</button>
+            <button type="button" class="con3d-chip" data-con3d-id="Cas">カシオペヤ座</button>
+            <button type="button" class="con3d-chip" data-con3d-id="Sco">さそり座</button>
+            <button type="button" class="con3d-chip" data-con3d-id="Cyg">はくちょう座</button>
+          </div>
+        </div>
+        <div class="orrery-canvas-wrap">
+          <canvas id="con3d-canvas" aria-label="星座3D奥行きビュー"></canvas>
+        </div>
+        <div id="con3d-info" class="orrery-info-strip">ドラッグで回転 · ピンチで拡大 · 星をタップで距離を表示</div>
+        <div class="modal-footer">
+          <div class="btn-row">
+            <button id="con3d-earth-btn" type="button" class="sub-btn" style="flex:1;">🌍 地球から見た形</button>
+            <button id="con3d-side-btn" type="button" class="action-btn" style="flex:1;">📐 真横から見る</button>
+            <button id="con3d-spin-btn" type="button" class="sub-btn" style="flex:1;">▶ 自動回転</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 通知トースト -->
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- ローディングオーバーレイ -->
+    <div id="loading-overlay" class="loading-overlay">
+      <div class="loading-card">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>星空データを読み込み中…</p>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js?v=ar15"></script>
+  <script>
+    if (window.location.protocol === 'file:') {
+      var fallback = document.createElement('script');
+      fallback.src = './standalone/app.bundle.js?v=ar15';
+      fallback.onerror = function () {
+        var overlay = document.getElementById('loading-overlay');
+        if (!overlay) return;
+        overlay.innerHTML = '';
+        var card = document.createElement('div');
+        card.className = 'loading-card';
+        var title = document.createElement('p');
+        title.textContent = '星空データの読み込みに失敗しました。';
+        var guide = document.createElement('p');
+        guide.style.fontSize = '12px';
+        guide.textContent = 'フォルダ内の start.bat をダブルクリックするか、python -m http.server 5173 を実行して http://localhost:5173/ を開いてください。';
+        card.appendChild(title);
+        card.appendChild(guide);
+        overlay.appendChild(card);
+      };
+      document.body.appendChild(fallback);
+    }
+  </script>
+</body>
+</html>
